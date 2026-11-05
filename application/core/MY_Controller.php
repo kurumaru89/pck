@@ -41,88 +41,63 @@ class MY_Controller extends CI_Controller
             }
         }
 
-        # Cek Data Aplikasi Ini
-        $this->model->cek_aplikasi($this->config->item('id_app'));
+        if (!$this->session->userdata('pck_logged_in')) {
+            # Cek Data Aplikasi Ini
+            $this->model->cek_aplikasi($this->config->item('id_app'));
 
-        # Cek Data Pengguna dan Periksa apakah user login sebagai plh/plt atau bukan
-        $token_presensi = "plh/plt";
-        if (!$this->session->userdata('status_plh')) {
-            if (!$this->session->userdata('status_plt')) {
-                $params = [
-                    'tabel' => 'v_users',
-                    'kolom_seleksi' => 'userid',
-                    'seleksi' => $this->session->userdata("userid")
-                ];
+            # Cek Data Pengguna dan Periksa apakah user login sebagai plh/plt atau bukan
+            if (!$this->session->userdata('status_plh')) {
+                if (!$this->session->userdata('status_plt')) {
+                    $params = [
+                        'tabel' => 'v_users',
+                        'kolom_seleksi' => 'userid',
+                        'seleksi' => $this->session->userdata("userid")
+                    ];
 
-                $result = $this->apihelper->get('apiclient/get_data_seleksi', $params);
+                    $result = $this->apihelper->get('apiclient/get_data_seleksi', $params);
 
-                if ($result['status_code'] === 200 && $result['response']['status'] === 'success') {
-                    $user_data = $result['response']['data'][0];
-                    $token_presensi = $user_data['token'];
-                    $this->session->set_userdata('jabatan', $user_data['jabatan']);
-                    $this->session->set_userdata('pegawai_id', $user_data['pegawai_id']);
-                    $this->session->set_userdata('id_grup', $user_data['id_grup']);
-                    $this->session->set_userdata('id_jabatan_atasan', $user_data['id_jab_atasan']);
-                    $this->session->set_userdata('nip', $user_data['nip']);
-                }
-
-                $params = [
-                    'tabel' => 'v_pegawai',
-                    'kolom_seleksi' => 'id',
-                    'seleksi' => $this->session->userdata("pegawai_id")
-                ];
-
-                $result = $this->apihelper->get('apiclient/get_data_seleksi', $params);
-
-                if ($result['status_code'] === 200 && $result['response']['status'] === 'success') {
-                    $pegawai_data = $result['response']['data'][0];
-                    
-                    $this->session->set_userdata('pangkat', $pegawai_data['pangkat']);
-                    $this->session->set_userdata('golongan', $pegawai_data['golongan']);
+                    if ($result['status_code'] === 200 && $result['response']['status'] === 'success') {
+                        $user_data = $result['response']['data'][0];
+                        $this->session->set_userdata('jabatan', $user_data['jabatan']);
+                        $this->session->set_userdata('pegawai_id', $user_data['pegawai_id']);
+                        $this->session->set_userdata('id_grup', $user_data['id_grup']);
+                        $this->session->set_userdata('id_jabatan_atasan', $user_data['id_jab_atasan']);
+                        $this->session->set_userdata('nip', $user_data['nip']);
+                        $this->session->set_userdata('pangkat', $user_data['pangkat']);
+                        $this->session->set_userdata('golongan', $user_data['golongan']);
+                        if ($user_data['struktural'] == '1') {
+                            $this->session->set_userdata('struktural', 1);
+                        }
+                    }
                 }
             }
-        }
 
-        # Cek Status Detail Jabatan
-        $params = [
-            'tabel' => 'ref_jabatan',
-            'kolom_seleksi' => 'id',
-            'seleksi' => $this->session->userdata("jab_id")
-        ];
-
-        $result = $this->apihelper->get('apiclient/get_data_seleksi', $params);
-
-        if ($result['status_code'] === 200 && $result['response']['status'] === 'success') {
-            $jabatan_data = $result['response']['data'][0];
-            if ($jabatan_data['struktural'] == '1') {
-                $this->session->set_userdata('struktural', 1);
+            if ($this->session->userdata('jab_id') == '1') {
+                $this->session->set_userdata('ketua', 1);
             }
-        }
 
-        if ($this->session->userdata('jab_id') == '1') {
-            $this->session->set_userdata('ketua', 1);
-        }
+            #Cek peran pegawai
+            $akses = [
+                'super',
+                'validator_kepeg_satker',
+                'admin_satker'
+            ];
 
-        #Cek peran pegawai
-        $akses = [
-            'super',
-            'validator_kepeg_satker',
-            'admin_satker'
-        ];
-
-        if (in_array($this->session->userdata('role'), $akses)) {
-            $this->session->set_userdata('peran', 'admin');
-        } else {
-            $query = $this->model->get_seleksi_array('peran', ['userid' => $this->session->userdata('userid')]);
-            if ($query->num_rows() > 0) {
-                $this->session->set_userdata('peran', $query->row()->role);
+            if (in_array($this->session->userdata('role'), $akses)) {
+                $this->session->set_userdata('peran', 'admin');
             } else {
-                $this->session->set_userdata('peran', '');
+                $query = $this->model->get_seleksi_array('peran', ['userid' => $this->session->userdata('userid')]);
+                if ($query->num_rows() > 0) {
+                    $this->session->set_userdata('peran', $query->row()->role);
+                } else {
+                    $this->session->set_userdata('peran', '');
+                }
             }
+            $this->session->set_userdata('nama_pengadilan', $this->session->userdata('nama_satker'));
+            $this->session->set_userdata('pck_logged_in', TRUE);
         }
 
         $this->session->set_userdata('logged_in', TRUE);
-        $this->session->set_userdata('nama_pengadilan', $this->get_config_value('4'));
     }
 
     protected function cek_token($token)
