@@ -523,6 +523,15 @@
     <script src="assets/js/modern-ui.js"></script>
 
     <script src="assets/js/pck.js"></script>
+    <script type="application/json" data-sso-idle-cfg>
+        {
+            "cekUrl": "<?= site_url('cek_token') ?>",
+                "keluarUrl": "<?= site_url('keluar') ?>",
+                    "idleMin": 27,
+                        "accessMin": 30
+        }
+    </script>
+    <script src="<?= site_url('assets/js/sso_idle.js') ?>"></script>
 </body>
 
 </html>

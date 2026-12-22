@@ -152,15 +152,64 @@ class HalamanUtama extends MY_Controller
     {
         $token = $this->input->cookie('sso_token');
         $cookie_domain = $this->config->item('sso_server');
-        $sso_api = $cookie_domain . "api/cek_token?sso_token={$token}";
-        $response = file_get_contents($sso_api);
-        $data = json_decode($response, true);
 
-        if ($data['status'] == 'success') {
-            echo json_encode(['valid' => true]);
-        } else {
-            echo json_encode(['valid' => false, 'message' => 'Token Expired, Silakan login ulang', 'url' => $cookie_domain . 'login']);
+        if (empty($token)) {
+            echo json_encode(['valid' => false, 'message' => 'Tidak ada token SSO', 'url' => $cookie_domain . 'login']);
+            return;
         }
+
+        $result = $this->apihelper->introspect('api/cek_token', $token);
+        $data = $result['response'];
+
+        if (is_array($data) && $data['status'] == 'success') {
+            echo json_encode(['valid' => true]);
+            return;
+        }
+
+        // Tier 2: token gagal → bedakan penyebab.
+        $status = is_array($data) ? ($data['status'] ?? '') : '';
+
+        if ($status == 'failed') {
+            // Akses kadaluarsa → coba refresh token dari cookie.
+            $refreshCookie = $this->input->cookie('sso_refresh_token');
+            if (!empty($refreshCookie)) {
+                $res = $this->apihelper->refresh($refreshCookie);
+                $resp = $res['response'];
+                if (is_array($resp) && $resp['status'] == 'success' && !empty($resp['access'])) {
+                    $retry = $this->apihelper->introspect('api/cek_token', $resp['access']);
+                    $rdata = $retry['response'];
+                    if (is_array($rdata) && $rdata['status'] == 'success') {
+                        echo json_encode(['valid' => true, 'refreshed' => true]);
+                        return;
+                    }
+                }
+            }
+            // Refresh gagal → paksa logout terpusat.
+            $this->apihelper->revoke($this->session->userdata('userid'), 'logout');
+            echo json_encode(['valid' => false, 'message' => 'Sesi berakhir, silakan login ulang', 'url' => $cookie_domain . 'login', 'expired' => true]);
+            return;
+        }
+
+        if ($status == 'revoked' || $status == 'blocked') {
+            $this->apihelper->revoke($this->session->userdata('userid'), $status == 'blocked' ? 'block' : 'logout');
+            echo json_encode(['valid' => false, 'message' => 'Akun tidak aktif/dicabut', 'url' => $cookie_domain . 'login', 'blocked' => ($status == 'blocked')]);
+            return;
+        }
+
+        echo json_encode(['valid' => false, 'message' => 'Token Expired, Silakan login ulang', 'url' => $cookie_domain . 'login']);
+    }
+
+    public function keluar()
+    {
+        $sso_server = $this->config->item('sso_server');
+        // Tier 2: cabut semua token SSO user ini (revoke terpusat) SEBELUM
+        // redirect ke logout SSO. SSO /keluar juga revoke, jadi dua lapis aman.
+        $userid = $this->session->userdata('userid');
+        if ($userid) {
+            $this->apihelper->revoke($userid, 'logout');
+        }
+        $this->session->sess_destroy();
+        redirect($sso_server . '/keluar');
     }
 
     public function show_role()
@@ -297,13 +346,6 @@ class HalamanUtama extends MY_Controller
                 )
             );
         }
-    }
-
-    public function keluar()
-    {
-        $sso_server = $this->config->item('sso_server');
-        $this->session->sess_destroy();
-        redirect($sso_server . '/keluar');
     }
 
     public function get_statistik_dashboard()

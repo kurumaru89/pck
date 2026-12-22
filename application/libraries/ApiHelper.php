@@ -142,4 +142,100 @@ class ApiHelper
             'response' => json_decode($response, true)
         ];
     }
+    
+    /**
+     * Panggil endpoint introspection SSO (api/cek_token) dengan token Bearer
+     * + API key. Mengganti pola lama `file_get_contents(?sso_token=)` agar
+     * token tidak bocor di URL/access log.
+     *
+     * @param string $endpoint  Contoh: 'api/cek_token'
+     * @param string $token     JWT SSO dari cookie sso_token
+     * @return array ['status_code' => ..., 'curl_error' => ..., 'response' => ...]
+     */
+    public function introspect($endpoint, $token)
+    {
+        $full_url = $this->url_api . ltrim($endpoint, '/');
+
+        $ch = curl_init();
+
+        curl_setopt($ch, CURLOPT_URL, $full_url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, array_merge([
+            'Authorization: Bearer ' . $token,
+            'X-Api-Key: ' . $this->api_key,
+            'Content-Type: application/json'
+        ]));
+
+        $response = curl_exec($ch);
+        $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curl_error = curl_error($ch);
+        curl_close($ch);
+
+        return [
+            'status_code' => $http_code,
+            'curl_error' => $curl_error,
+            'response' => json_decode($response, true)
+        ];
+    }
+
+    /**
+     * Refresh token SSO (Tier 2). Panggil api/refresh_token dengan refresh
+     * token dari cookie sso_refresh_token. SSO mengembalikan pasangan access
+     * + refresh baru (rotasi) dan memvalidasi revocation/block.
+     */
+    public function refresh($refreshToken)
+    {
+        $full_url = $this->url_api . ltrim('api/refresh_token', '/');
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $full_url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
+            'refresh_token' => $refreshToken,
+            'api_key'       => $this->api_key
+        ]));
+        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            'Content-Type: application/json',
+            'X-Api-Key: ' . $this->api_key
+        ]);
+        $response = curl_exec($ch);
+        $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        return [
+            'status_code' => $http_code,
+            'response'    => json_decode($response, true)
+        ];
+    }
+
+    /**
+     * Revoke/logout terpusat (Tier 2). Cabut semua token (access + refresh)
+     * milik userid — dipakai saat logout dari app client.
+     */
+    public function revoke($userid, $reason = 'logout')
+    {
+        $full_url = $this->url_api . ltrim('api/revoke', '/');
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $full_url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
+            'userid'  => $userid,
+            'reason'  => $reason,
+            'api_key' => $this->api_key
+        ]));
+        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            'Content-Type: application/json',
+            'X-Api-Key: ' . $this->api_key
+        ]);
+        curl_exec($ch);
+        curl_close($ch);
+        return true;
+    }
 }
